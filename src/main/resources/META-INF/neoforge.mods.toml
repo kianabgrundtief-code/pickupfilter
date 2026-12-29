@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="pickupfilter"
+version="2.0.0"
+displayName="Pickup Filter"
+description="Waehle aus, was du nicht einsammelst. Nur clientseitig."
+
+[[mixins]]
+config="pickupfilter.mixins.json"
+
+[[dependencies.pickupfilter]]
+modId="neoforge"
+type="required"
+versionRange="[21.1,)"
+side="CLIENT"
+
+[[dependencies.pickupfilter]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.21.2)"
+side="CLIENT"
