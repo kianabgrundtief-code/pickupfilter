@@ -17,7 +17,7 @@ class FilterButton extends AbstractButton {
     FilterButton(AbstractContainerScreen<?> screen) {
         super(0, 0, 22, 22, Component.literal("Pickup Filter"));
         this.screen = screen;
-        setTooltip(Tooltip.create(Component.literal("Pickup Filter öffnen")));
+        setTooltip(Tooltip.create(Component.translatable("pickupfilter.button")));
         place();
     }
 
@@ -38,7 +38,7 @@ class FilterButton extends AbstractButton {
         FilterScreen.box(g, getX(), getY(), 22, 22, hover ? FilterScreen.TEXT : 0xFF000000);
         FilterScreen.box(g, getX() + 1, getY() + 1, 20, 20, hover ? FilterScreen.HOVER : FilterScreen.SURFACE);
         g.renderItem(new ItemStack(Items.HOPPER), getX() + 3, getY() + 3);
-        int n = Config.BLOCKED.size();
+        int n = Config.current().items.size();
         if (n > 0 && Config.enabled) {
             var font = Minecraft.getInstance().font;
             String text = String.valueOf(n);

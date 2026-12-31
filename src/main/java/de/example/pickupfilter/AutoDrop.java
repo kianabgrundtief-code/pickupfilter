@@ -30,7 +30,8 @@ public final class AutoDrop {
     /** Kommt an, bevor das Inventar-Update vom Server da ist. */
     public static void pickedUp(ItemStack stack, int amount) {
         LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null || stack.isEmpty() || !Config.blocks(stack.getItem())) return;
+        if (player == null || stack.isEmpty()
+                || (long) player.getInventory().countItem(stack.getItem()) + amount <= Config.cap(stack.getItem())) return;
         for (Job job : JOBS) {
             if (ItemStack.isSameItemSameComponents(job.stack, stack)) {
                 job.amount += amount;
@@ -55,7 +56,8 @@ public final class AutoDrop {
             Job job = it.next();
             int have = count(player, job.stack);
             job.before = Math.min(job.before, have);
-            int todo = Math.min(job.amount, have - job.before);
+            int excess = player.getInventory().countItem(job.stack.getItem()) - Config.cap(job.stack.getItem());
+            int todo = Math.min(excess, Math.min(job.amount, have - job.before));
             for (int slot = 9; slot <= 45; slot++) {
                 while (todo > 0 && clicks > 0) {
                     ItemStack s = player.inventoryMenu.getSlot(slot).getItem();
@@ -68,7 +70,7 @@ public final class AutoDrop {
                     clicks--;
                 }
             }
-            if (job.amount <= 0 || --job.ticks <= 0 || !Config.blocks(job.stack.getItem())) it.remove();
+            if (job.amount <= 0 || --job.ticks <= 0) it.remove();
         }
     }
 

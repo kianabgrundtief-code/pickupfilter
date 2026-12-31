@@ -10,6 +10,8 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
@@ -19,13 +21,38 @@ import net.minecraft.world.item.Items;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.function.Predicate;
 
 public class FilterScreen extends Screen {
     // Tiefenschiefer, Redstone, Smaragd
     static final int BG = 0xFF1C1D21, SURFACE = 0xFF2B2D33, HOVER = 0xFF404450, LINE = 0xFF4A4D55,
             TEXT = 0xFFF2F1EA, MUTED = 0xFF9C9EA6, RED = 0xFFE5484D, GREEN = 0xFF2FBF7A;
-    private static final String[] TABS = {"Blöcke", "Items", "Inventar", "Blockiert"};
+    private static final String[] TABS = {"tab.blocks", "tab.items", "tab.inventory", "tab.listed", "tab.groups"};
     private static int tab = 0;
+
+    private record Group(String key, Item icon, Predicate<Item> test) {}
+
+    private static Predicate<Item> tag(TagKey<Item> tag) {
+        return item -> new ItemStack(item).is(tag);
+    }
+
+    private static Predicate<Item> of(Item... items) {
+        return Set.of(items)::contains;
+    }
+
+    private static final List<Group> GROUPS = List.of(
+            new Group("saplings", Items.OAK_SAPLING, tag(ItemTags.SAPLINGS)),
+            new Group("logs", Items.OAK_LOG, tag(ItemTags.LOGS)),
+            new Group("planks", Items.OAK_PLANKS, tag(ItemTags.PLANKS)),
+            new Group("wool", Items.WHITE_WOOL, tag(ItemTags.WOOL)),
+            new Group("flowers", Items.POPPY, tag(ItemTags.FLOWERS)),
+            new Group("stone", Items.COBBLESTONE, of(Items.STONE, Items.COBBLESTONE, Items.GRANITE, Items.DIORITE,
+                    Items.ANDESITE, Items.DEEPSLATE, Items.COBBLED_DEEPSLATE, Items.TUFF)),
+            new Group("seeds", Items.WHEAT_SEEDS, of(Items.WHEAT_SEEDS, Items.BEETROOT_SEEDS, Items.MELON_SEEDS,
+                    Items.PUMPKIN_SEEDS, Items.TORCHFLOWER_SEEDS)),
+            new Group("mobs", Items.ROTTEN_FLESH, of(Items.ROTTEN_FLESH, Items.BONE, Items.STRING,
+                    Items.SPIDER_EYE, Items.GUNPOWDER, Items.ARROW)));
 
     private final Screen parent;
     private final List<Item> shown = new ArrayList<>();
@@ -49,12 +76,12 @@ public class FilterScreen extends Screen {
         cols = (w - 28) / 22;
         gw = cols * 22;
         gx = x + (w - gw - 6) / 2;
-        gy = y + 82;
-        gh = h - 112;
+        gy = y + 102;
+        gh = h - 132;
         String old = search == null ? "" : search.getValue();
-        search = new EditBox(font, x + 33, y + 44, w - 48, 10, Component.literal("Suche"));
+        search = new EditBox(font, x + 33, y + 64, w - 48, 10, Component.literal(tr("search")));
         search.setBordered(false);
-        search.setHint(Component.literal("Name oder ID suchen").withStyle(ChatFormatting.DARK_GRAY));
+        search.setHint(Component.literal(tr("search.hint")).withStyle(ChatFormatting.DARK_GRAY));
         search.setValue(old);
         search.setResponder(s -> refresh(true));
         addRenderableWidget(search);
@@ -74,7 +101,9 @@ public class FilterScreen extends Screen {
                 case 0 -> item instanceof BlockItem;
                 case 1 -> !(item instanceof BlockItem);
                 case 2 -> minecraft.player.getInventory().countItem(item) > 0;
-                default -> Config.has(item);
+                case 3 -> Config.current().items.contains(Config.id(item))
+                        || Config.current().limits.containsKey(Config.id(item));
+                default -> false;
             };
             if (inTab && (q.isEmpty() || Config.id(item).contains(q)
                     || new ItemStack(item).getHoverName().getString().toLowerCase(Locale.ROOT).contains(q))) {
@@ -82,6 +111,10 @@ public class FilterScreen extends Screen {
             }
         }
         if (toTop) scroll = target = 0;
+    }
+
+    private static String tr(String key, Object... args) {
+        return Component.translatable("pickupfilter." + key, args).getString();
     }
 
     static void box(GuiGraphics g, int x, int y, int w, int h, int color) {
@@ -102,8 +135,19 @@ public class FilterScreen extends Screen {
         return Math.max(14, (int) (gh * gh / (gh + maxScroll())));
     }
 
+    private int groupAt(double mx, double my) {
+        for (int i = 0; tab == 4 && i < GROUPS.size(); i++) {
+            if (in(mx, my, x + 10 + i % 2 * ((w - 18) / 2), gy + i / 2 * 22, (w - 22) / 2, 20)) return i;
+        }
+        return -1;
+    }
+
+    private List<Item> members(Group group) {
+        return BuiltInRegistries.ITEM.stream().filter(group.test()).toList();
+    }
+
     private Item itemAt(double mx, double my) {
-        if (!in(mx, my, gx, gy, gw, gh)) return null;
+        if (tab == 4 || !in(mx, my, gx, gy, gw, gh)) return null;
         int i = (int) (my - gy + scroll) / 22 * cols + (int) (mx - gx) / 22;
         return i < shown.size() ? shown.get(i) : null;
     }
@@ -129,12 +173,13 @@ public class FilterScreen extends Screen {
 
         Item item = itemAt(mouseX, mouseY);
         if (item != null) {
-            boolean blocked = Config.has(item);
+            Integer limit = Config.current().limits.get(Config.id(item));
             List<Component> tip = List.of(
                     new ItemStack(item).getHoverName(),
                     Component.literal(Config.id(item)).withStyle(ChatFormatting.DARK_GRAY),
-                    Component.literal(blocked ? "Klicken: wieder einsammeln" : "Klicken: nicht mehr einsammeln")
-                            .withStyle(blocked ? ChatFormatting.GREEN : ChatFormatting.RED));
+                    Component.literal(tr("tip.click")).withStyle(ChatFormatting.GRAY),
+                    Component.literal(limit == null ? tr("tip.limit") : tr("tip.max", limit))
+                            .withStyle(ChatFormatting.GREEN));
             g.renderComponentTooltip(font, tip, mouseX, mouseY);
         }
     }
@@ -147,9 +192,9 @@ public class FilterScreen extends Screen {
 
         g.renderItem(new ItemStack(Items.HOPPER), x + 11, y + 11);
         g.drawString(font, title.copy().withStyle(ChatFormatting.BOLD), x + 33, y + 10, TEXT, false);
-        int n = Config.BLOCKED.size();
-        String status = !Config.enabled ? "Pausiert, du sammelst alles ein"
-                : n == 0 ? "Klick an, was liegen bleiben soll" : "Blockiert: " + n;
+        int n = Config.current().items.size();
+        String status = !Config.enabled ? tr("status.paused")
+                : n == 0 ? tr(Config.current().whitelist ? "status.only" : "status.empty") : tr(Config.current().whitelist ? "status.allowed" : "status.count", n);
         g.drawString(font, status, x + 33, y + 22, Config.enabled ? MUTED : RED, false);
 
         // Schalter
@@ -157,46 +202,70 @@ public class FilterScreen extends Screen {
         box(g, sx, y + 13, 32, 14, Config.enabled ? GREEN : LINE);
         box(g, sx + 2 + Math.round(knob * 18), y + 15, 10, 10, TEXT);
 
-        // Suche
-        box(g, x + 10, y + 38, w - 20, 20, search.isFocused() ? TEXT : LINE);
-        box(g, x + 11, y + 39, w - 22, 18, 0xFF121316);
-        g.renderItem(new ItemStack(Items.SPYGLASS), x + 13, y + 40);
-
-        // Reiter
-        int tw = (w - 20) / 4;
-        for (int i = 0; i < 4; i++) {
-            int tx = x + 10 + i * tw;
-            boolean active = i == tab, hover = in(mx, my, tx, y + 62, tw - 2, 16);
-            box(g, tx, y + 62, tw - 2, 16, active ? TEXT : hover ? HOVER : SURFACE);
-            g.drawString(font, TABS[i], tx + (tw - 2 - font.width(TABS[i])) / 2, y + 66, active ? BG : TEXT, false);
+        // Profile und Modus
+        for (int i = 0; i < 3; i++) {
+            chip(g, mx, my, x + 10 + i * 64, y + 38, 62, tr("profile." + Config.NAMES[i]), i == Config.active);
         }
+        chip(g, mx, my, x + w - 98, y + 38, 88, tr(Config.current().whitelist ? "mode.white" : "mode.black"), false);
 
-        // Fusszeile
+        // Suche
+        box(g, x + 10, y + 58, w - 20, 20, search.isFocused() ? TEXT : LINE);
+        box(g, x + 11, y + 59, w - 22, 18, 0xFF121316);
+        g.renderItem(new ItemStack(Items.SPYGLASS), x + 13, y + 60);
+
+        int tw = (w - 20) / 5;
+        for (int i = 0; i < 5; i++) chip(g, mx, my, x + 10 + i * tw, y + 82, tw - 2, tr(TABS[i]), i == tab);
+
         int fy = y + h - 23;
         g.fill(x + 10, fy - 4, x + w - 10, fy - 3, SURFACE);
-        boolean local = minecraft.hasSingleplayerServer();
-        g.drawString(font, local ? "Bleibt am Boden liegen" : "Wird sofort wieder rausgeworfen",
-                x + 12, fy + 5, MUTED, false);
-        int bx = x + w - 86;
-        box(g, bx, fy, 76, 18, confirmClear || in(mx, my, bx, fy, 76, 18) ? RED : SURFACE);
-        String label = confirmClear ? "Sicher?" : "Alle erlauben";
-        g.drawString(font, label, bx + (76 - font.width(label)) / 2, fy + 5, TEXT, false);
+        g.drawString(font, tr("footer.hint"), x + 12, fy + 5, MUTED, false);
+        chip(g, mx, my, x + w - 154, fy, 46, tr("copy"), false);
+        chip(g, mx, my, x + w - 106, fy, 46, tr("paste"), false);
+        chip(g, mx, my, x + w - 58, fy, 48, tr(confirmClear ? "confirm" : "clear"), confirmClear);
+    }
+
+    private void chip(GuiGraphics g, int mx, int my, int cx, int cy, int cw, String label, boolean active) {
+        box(g, cx, cy, cw, 16, active ? TEXT : in(mx, my, cx, cy, cw, 16) ? HOVER : SURFACE);
+        String text = font.plainSubstrByWidth(label, cw - 2);
+        g.drawString(font, text, cx + (cw - font.width(text)) / 2, cy + 4, active ? BG : TEXT, false);
     }
 
     private void drawGrid(GuiGraphics g, int mx, int my) {
+        if (tab == 4) {
+            for (int i = 0; i < GROUPS.size(); i++) {
+                Group group = GROUPS.get(i);
+                int cx = x + 10 + i % 2 * ((w - 18) / 2), cy = gy + i / 2 * 22, cw = (w - 22) / 2;
+                boolean all = members(group).stream().allMatch(m -> Config.current().items.contains(Config.id(m)));
+                box(g, cx, cy, cw, 20, all ? (Config.current().whitelist ? 0xFF1F5C42 : 0xFF5C2327)
+                        : i == groupAt(mx, my) ? HOVER : SURFACE);
+                g.renderItem(new ItemStack(group.icon()), cx + 3, cy + 2);
+                g.drawString(font, tr("group." + group.key()), cx + 24, cy + 6, TEXT, false);
+            }
+            return;
+        }
         Item hovered = itemAt(mx, my);
         g.enableScissor(gx, gy, gx + gw, gy + gh);
         for (int i = 0; i < shown.size(); i++) {
             int cx = gx + i % cols * 22, cy = gy + i / cols * 22 - Math.round(scroll);
             if (cy + 22 < gy || cy > gy + gh) continue;
             Item item = shown.get(i);
-            boolean blocked = Config.has(item), hover = item == hovered;
+            boolean blocked = Config.current().items.contains(Config.id(item)), hover = item == hovered;
+            boolean white = Config.current().whitelist;
+            Integer limit = Config.current().limits.get(Config.id(item));
             // Slot mit Kante wie im Inventar
             g.fill(cx + 1, cy + 1, cx + 21, cy + 21, hover ? TEXT : 0xFF101114);
             g.fill(cx + 2, cy + 2, cx + 21, cy + 21, hover ? TEXT : LINE);
-            g.fill(cx + 2, cy + 2, cx + 20, cy + 20, blocked ? 0xFF5C2327 : hover ? HOVER : SURFACE);
+            g.fill(cx + 2, cy + 2, cx + 20, cy + 20, blocked ? (white ? 0xFF1F5C42 : 0xFF5C2327) : hover ? HOVER : SURFACE);
             g.renderItem(new ItemStack(item), cx + 3, cy + 3);
-            if (blocked) {
+            if (limit != null) {
+                g.pose().pushPose();
+                g.pose().translate(cx + 3, cy + 3, 210);
+                g.pose().scale(0.6F, 0.6F, 1);
+                box(g, 0, 0, font.width(String.valueOf(limit)) + 3, 11, GREEN);
+                g.drawString(font, String.valueOf(limit), 2, 2, TEXT, false);
+                g.pose().popPose();
+            }
+            if (blocked && !white) {
                 g.pose().pushPose();
                 g.pose().translate(0, 0, 200);
                 box(g, cx + 12, cy + 12, 9, 9, RED);
@@ -209,12 +278,12 @@ public class FilterScreen extends Screen {
         }
         g.disableScissor();
 
-        if (shown.isEmpty()) {
-            String empty = !search.getValue().isEmpty() ? "Nichts gefunden"
-                    : tab == 3 ? "Noch nichts blockiert" : "Hier ist noch nichts";
+        if (shown.isEmpty() && tab != 4) {
+            String empty = !search.getValue().isEmpty() ? tr("grid.none")
+                    : tab == 3 ? tr("grid.no_listed") : tr("grid.empty");
             g.drawCenteredString(font, empty, x + w / 2, gy + gh / 2 - 4, MUTED);
         }
-        float max = maxScroll();
+        float max = tab == 4 ? 0 : maxScroll();
         if (max > 0) {
             int th = thumb();
             box(g, gx + gw + 2, gy, 4, gh, SURFACE);
@@ -239,8 +308,14 @@ public class FilterScreen extends Screen {
         boolean wasConfirm = confirmClear;
         confirmClear = false;
         setFocused(null);
+        Item item = itemAt(mx, my);
+        if (button == 1 && item != null) {
+            Config.cycleLimit(item);
+            if (tab == 3) refresh(false);
+            return done();
+        }
         if (button != 0) return super.mouseClicked(mx, my, button);
-        if (in(mx, my, x + 10, y + 38, w - 20, 20)) {
+        if (in(mx, my, x + 10, y + 58, w - 20, 20)) {
             setFocused(search);
             super.mouseClicked(mx, my, button);
             return true;
@@ -249,29 +324,57 @@ public class FilterScreen extends Screen {
             Config.enabled = !Config.enabled;
             return done();
         }
-        int tw = (w - 20) / 4;
-        for (int i = 0; i < 4; i++) {
-            if (in(mx, my, x + 10 + i * tw, y + 62, tw - 2, 16)) {
+        for (int i = 0; i < 3; i++) {
+            if (in(mx, my, x + 10 + i * 64, y + 38, 62, 16)) {
+                Config.active = i;
+                refresh(true);
+                return done();
+            }
+        }
+        if (in(mx, my, x + w - 98, y + 38, 88, 16)) {
+            Config.current().whitelist = !Config.current().whitelist;
+            return done();
+        }
+        int tw = (w - 20) / 5;
+        for (int i = 0; i < 5; i++) {
+            if (in(mx, my, x + 10 + i * tw, y + 82, tw - 2, 16)) {
                 tab = i;
                 refresh(true);
                 return done();
             }
         }
-        if (in(mx, my, x + w - 86, y + h - 23, 76, 18)) {
+        int fy = y + h - 23;
+        if (in(mx, my, x + w - 154, fy, 46, 16)) {
+            minecraft.keyboardHandler.setClipboard(Config.current().export());
+            return done();
+        }
+        if (in(mx, my, x + w - 106, fy, 46, 16)) {
+            Config.current().read(minecraft.keyboardHandler.getClipboard());
+            refresh(true);
+            return done();
+        }
+        if (in(mx, my, x + w - 58, fy, 48, 16)) {
             if (wasConfirm) {
-                Config.BLOCKED.clear();
+                Config.current().items.clear();
+                Config.current().limits.clear();
                 refresh(false);
             } else {
                 confirmClear = true;
             }
             return done();
         }
-        if (maxScroll() > 0 && in(mx, my, gx + gw, gy, 9, gh)) {
+        int gi = groupAt(mx, my);
+        if (gi >= 0) {
+            List<String> ids = members(GROUPS.get(gi)).stream().map(Config::id).toList();
+            if (Config.current().items.containsAll(ids)) ids.forEach(Config.current().items::remove);
+            else Config.current().items.addAll(ids);
+            return done();
+        }
+        if (tab != 4 && maxScroll() > 0 && in(mx, my, gx + gw, gy, 9, gh)) {
             dragging = true;
             drag(my);
             return true;
         }
-        Item item = itemAt(mx, my);
         if (item != null) {
             Config.toggle(item);
             if (tab == 3) refresh(false);

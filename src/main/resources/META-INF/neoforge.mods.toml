@@ -4,9 +4,11 @@ license="MIT"
 
 [[mods]]
 modId="pickupfilter"
-version="2.0.0"
+version="3.0.0"
 displayName="Pickup Filter"
-description="Waehle aus, was du nicht einsammelst. Nur clientseitig."
+logoFile="icon.png"
+logoBlur=false
+description="Choose which blocks and items you do not pick up. Client-side only."
 
 [[mixins]]
 config="pickupfilter.mixins.json"
