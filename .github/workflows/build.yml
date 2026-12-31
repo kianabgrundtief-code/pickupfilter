@@ -1,28 +1,15 @@
 name: Build
-
-on:
-  push:
-  workflow_dispatch:
-
+on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
+      - run: unzip -o pickupfilter-fabric-26.4.zip
       - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-
+        with: { distribution: temurin, java-version: '25' }
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.10.2'
-          cache-provider: basic
-
+        with: { gradle-version: '9.8.0', cache-provider: basic }
       - run: gradle build
-
       - uses: actions/upload-artifact@v7
-        with:
-          name: pickupfilter
-          path: build/libs/*.jar
+        with: { name: pickupfilter-fabric, path: build/libs/*.jar }
